@@ -3,13 +3,13 @@
 #
 # Usage: ssh-tunnel.sh {open|close} <env-file>
 #
-# Forwards, all through the server's sshd. Utilized by "make run-app":
-# 1. Docker container, LOCAL_RUN=false, config from the vault
+# Forwards, all through the server's sshd:
+# 1. "make run-app" container (LOCAL_RUN=false, config from the vault)
 #   DOCKER_TUNNEL_BIND:VAULT  -> Vault on the server
 #   DOCKER_TUNNEL_BIND:MINIO  -> MinIO on the server
 #   DOCKER_TUNNEL_BIND:3380   -> DB_REMOTE_HOST:3380
-# 
-# 2. native RStudio: LOCAL_RUN=true, config from dev.env
+#
+# 2. Native RStudio (LOCAL_RUN=true, config from dev.env) and DBeaver
 #   127.0.0.1:MINIO           -> MinIO on the server
 #   127.0.0.1:3380            -> DB_REMOTE_HOST:3380
 #
@@ -66,7 +66,7 @@ open_tunnel() {
   minio_port=$(cfg MINIO_SSH_TUNNEL_PORT)
   db_host=$(cfg DB_REMOTE_HOST)
   db_remote_port=$(cfg DB_PORT)
-  db_tunnel_port=$(cfg DB_PORT)
+  db_tunnel_port=$db_remote_port
 
   rm -f "$TUNNEL_CTL"   # stale socket left by a tunnel that died
   echo "Opening SSH tunnel to Vault, MinIO and the database..."

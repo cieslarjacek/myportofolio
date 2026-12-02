@@ -19,7 +19,7 @@ fi
 env_file=$1
 key=$2
 
-# Check that the key name uses valid character.
+# Check that the key name uses valid characters.
 if [[ ! $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
   echo "$prog: invalid key name: $key" >&2
   exit 2
