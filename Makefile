@@ -166,6 +166,12 @@ run-r:
 	$(DOCKER_COMMAND) compose --profile ci run --rm ci R --no-save --no-restore
 
 MINIO_SSH_TUNNEL_PORT  = $(shell grep '^MINIO_SSH_TUNNEL_PORT=' $(ENV_FILE) | cut -d '=' -f2)
+# External database: home.pl allows only the server's IP, so the workstation
+# reaches it through the SSH tunnel (the server's sshd connects onward).
+DB_REMOTE_HOST = $(shell grep '^DB_REMOTE_HOST=' $(ENV_FILE) | cut -d '=' -f2)
+export DB_REMOTE_HOST
+DB_REMOTE_PORT = 3380
+DB_SSH_TUNNEL_PORT = 3380
 DOCKER_TUNNEL_BIND = $(shell grep '^DOCKER_TUNNEL_BIND=' $(ENV_FILE) | cut -d '=' -f2)
 VAULT_SSH_USER = $(shell grep '^VAULT_SSH_USER=' $(ENV_FILE) | cut -d '=' -f2)
 VAULT_SSH_HOST = $(shell grep '^VAULT_SSH_HOST=' $(ENV_FILE) | cut -d '=' -f2)
@@ -183,16 +189,19 @@ TUNNEL_CTL := $(HOME)/.ssh/myportfolio-tunnel.ctl
 ##   127.0.0.1:9000         - loopback for native RStudio runs
 ##							 (local code, LOCAL_RUN=true, config from "dev.env").
 ssh-tunnel-open:
+	@test -n "$(DB_REMOTE_HOST)" || { echo "DB_REMOTE_HOST is not set in $(ENV_FILE)"; exit 1; }
 	@if [ -S $(TUNNEL_CTL) ] && ssh -S $(TUNNEL_CTL) -O check $(VAULT_SSH_USER)@$(VAULT_SSH_HOST) 2>/dev/null; then \
 		echo "Tunnel already open"; exit 0; \
 	fi; \
 	rm -f $(TUNNEL_CTL); \
-	echo "Opening SSH tunnel to Vault and MinIO..."; \
+	echo "Opening SSH tunnel to Vault, MinIO and the database..."; \
 	ssh -f -N -M -S $(TUNNEL_CTL) \
 		-p $(VAULT_SSH_PORT) \
 		-L $(DOCKER_TUNNEL_BIND):$(VAULT_SSH_TUNNEL_PORT):localhost:$(VAULT_SSH_TUNNEL_PORT) \
 		-L $(DOCKER_TUNNEL_BIND):$(MINIO_SSH_TUNNEL_PORT):localhost:$(MINIO_SSH_TUNNEL_PORT) \
 		-L 127.0.0.1:$(MINIO_SSH_TUNNEL_PORT):localhost:$(MINIO_SSH_TUNNEL_PORT) \
+		-L $(DOCKER_TUNNEL_BIND):$(DB_SSH_TUNNEL_PORT):$(DB_REMOTE_HOST):$(DB_REMOTE_PORT) \
+		-L 127.0.0.1:$(DB_SSH_TUNNEL_PORT):$(DB_REMOTE_HOST):$(DB_REMOTE_PORT) \
 		$(VAULT_SSH_USER)@$(VAULT_SSH_HOST) \
 		-o ExitOnForwardFailure=yes \
 		-o StrictHostKeyChecking=yes && \
