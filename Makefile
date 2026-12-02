@@ -5,6 +5,7 @@ SHELL := /bin/bash
 ## Always make sure that the correct environment is set up.
 ENV_NAME := dev
 ENV_FILE := $(ENV_NAME).env
+ENV_VALUE = scripts/env-value.sh $(ENV_FILE)
 GIT_USER := $(shell git config --global user.email)
 
 APP_MAIN_DIR := /app
@@ -165,50 +166,16 @@ run-bash:
 run-r:
 	$(DOCKER_COMMAND) compose --profile ci run --rm ci R --no-save --no-restore
 
-MINIO_SSH_TUNNEL_PORT  = $(shell grep '^MINIO_SSH_TUNNEL_PORT=' $(ENV_FILE) | cut -d '=' -f2)
-DOCKER_TUNNEL_BIND = $(shell grep '^DOCKER_TUNNEL_BIND=' $(ENV_FILE) | cut -d '=' -f2)
-VAULT_SSH_USER = $(shell grep '^VAULT_SSH_USER=' $(ENV_FILE) | cut -d '=' -f2)
-VAULT_SSH_HOST = $(shell grep '^VAULT_SSH_HOST=' $(ENV_FILE) | cut -d '=' -f2)
-VAULT_SSH_PORT = $(shell grep '^VAULT_SSH_PORT=' $(ENV_FILE) | cut -d '=' -f2)
-VAULT_SSH_TUNNEL_PORT = $(shell grep '^VAULT_SSH_TUNNEL_PORT=' $(ENV_FILE) | cut -d '=' -f2)
-
-## Control socket for the tunnel. Lets "ssh-tunnel-close" terminate exactly the
-## connection "ssh-tunnel-open" created, instead of killing whatever process
-## happens to hold the port number.
-TUNNEL_CTL := $(HOME)/.ssh/myportfolio-tunnel.ctl
-
-## Forwards:
-##   172.17.0.1:8200, :9000 - docker0 gateway for "make run-app"
-##							 (container, LOCAL_RUN=false, config from tha vault).
-##   127.0.0.1:9000         - loopback for native RStudio runs
-##							 (local code, LOCAL_RUN=true, config from "dev.env").
+## SSH tunnel to the server: Vault, MinIO and the database.
 ssh-tunnel-open:
-	@if [ -S $(TUNNEL_CTL) ] && ssh -S $(TUNNEL_CTL) -O check $(VAULT_SSH_USER)@$(VAULT_SSH_HOST) 2>/dev/null; then \
-		echo "Tunnel already open"; exit 0; \
-	fi; \
-	rm -f $(TUNNEL_CTL); \
-	echo "Opening SSH tunnel to Vault and MinIO..."; \
-	ssh -f -N -M -S $(TUNNEL_CTL) \
-		-p $(VAULT_SSH_PORT) \
-		-L $(DOCKER_TUNNEL_BIND):$(VAULT_SSH_TUNNEL_PORT):localhost:$(VAULT_SSH_TUNNEL_PORT) \
-		-L $(DOCKER_TUNNEL_BIND):$(MINIO_SSH_TUNNEL_PORT):localhost:$(MINIO_SSH_TUNNEL_PORT) \
-		-L 127.0.0.1:$(MINIO_SSH_TUNNEL_PORT):localhost:$(MINIO_SSH_TUNNEL_PORT) \
-		$(VAULT_SSH_USER)@$(VAULT_SSH_HOST) \
-		-o ExitOnForwardFailure=yes \
-		-o StrictHostKeyChecking=yes && \
-	echo "Tunnel opened"
+	@scripts/ssh-tunnel.sh open $(ENV_FILE)
 
 ssh-tunnel-close:
-	@if [ -S $(TUNNEL_CTL) ]; then \
-		ssh -S $(TUNNEL_CTL) -O exit $(VAULT_SSH_USER)@$(VAULT_SSH_HOST) 2>/dev/null; \
-		rm -f $(TUNNEL_CTL); \
-		echo "Tunnel closed"; \
-	else \
-		echo "No tunnel control socket; nothing to close"; \
-	fi
+	@scripts/ssh-tunnel.sh close $(ENV_FILE)
 
 ## IMPORTANT: Run only with "LOCAL_RUN=false" in ".env" file.
 ## IMPORTANT: Remember to update "VAULT_TOKEN" in ".env" file.
 run-app: ssh-tunnel-open
+	DB_REMOTE_HOST="$$($(ENV_VALUE) DB_REMOTE_HOST)" \
 	$(DOCKER_COMMAND) compose -f docker-compose.yaml -f docker-compose.local.yaml up shiny-app; \
 	make ssh-tunnel-close
